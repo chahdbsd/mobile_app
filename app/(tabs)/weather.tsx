@@ -19,42 +19,43 @@ export default function WeatherScreen() {
 
   useEffect(() => {
     (async () => {
-      const { status } = await Location.requestForegroundPermissionsAsync();
+      try {
+        const { status } = await Location.requestForegroundPermissionsAsync();
+        if (status !== 'granted') {
+          setErrorMsg('Permission de localisation refusée');
+          return;
+        }
 
-      if (status !== 'granted') {
-        setErrorMsg('Permission de localisation refusée');
+        const { coords } = await Location.getCurrentPositionAsync({});
+
+        // 🌦️ API météo
+        const weatherRes = await fetch(
+          `https://api.open-meteo.com/v1/forecast?latitude=${coords.latitude}&longitude=${coords.longitude}&current_weather=true`
+        );
+        if (!weatherRes.ok) throw new Error(`Météo : HTTP ${weatherRes.status}`);
+        const weatherJson = await weatherRes.json();
+        const temperature = weatherJson.current_weather.temperature;
+        setWeather({ temperature });
+
+        // 🍽️ Logique recette : une panne ici ne doit pas masquer la météo
+        try {
+          const mealType = temperature < 12 ? 'Soup' : 'Salad';
+          const recipeRes = await fetch(
+            `https://www.themealdb.com/api/json/v1/1/search.php?s=${mealType}`
+          );
+          if (!recipeRes.ok) throw new Error(`Recettes : HTTP ${recipeRes.status}`);
+          const recipeJson = await recipeRes.json();
+          const meal = recipeJson.meals?.[0];
+          if (meal) setRecipe({ name: meal.strMeal, image: meal.strMealThumb });
+        } catch (error) {
+          console.error(error);
+        }
+      } catch (error) {
+        console.error(error);
+        setErrorMsg('Impossible de charger la météo. Vérifie ta connexion.');
+      } finally {
         setLoading(false);
-        return;
       }
-
-      const location = await Location.getCurrentPositionAsync({});
-      const { latitude, longitude } = location.coords;
-
-      // 🌦️ API météo
-      const weatherRes = await fetch(
-        `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current_weather=true`
-      );
-      const weatherJson = await weatherRes.json();
-      const temperature = weatherJson.current_weather.temperature;
-
-      setWeather({ temperature });
-
-      // 🍽️ Logique recette
-      const mealType = temperature < 12 ? 'Soup' : 'Salad';
-
-      const recipeRes = await fetch(
-        `https://www.themealdb.com/api/json/v1/1/search.php?s=${mealType}`
-      );
-      const recipeJson = await recipeRes.json();
-
-      if (recipeJson.meals && recipeJson.meals.length > 0) {
-        setRecipe({
-          name: recipeJson.meals[0].strMeal,
-          image: recipeJson.meals[0].strMealThumb,
-        });
-      }
-
-      setLoading(false);
     })();
   }, []);
 
